@@ -1,17 +1,13 @@
-"""CIVOLINK QS CLI: command-line interface for the Estimating Engine.
+"""Read-only dashboard command (the original CLI surface).
 
-Provides a read-only dashboard summary and session commands without
-requiring a display. Uses master-data tables for verification status
-aggregation; never invents unverified figures.
+Prints take-off line counts and master-data verification status
+aggregated across every domain — no display, no network, no writes.
 """
 
 from __future__ import annotations
 
-import sys
-from pathlib import Path
-
-from qs_engine.master_data.repository import MasterDataRepository
-from qs_engine.ui.session import TakeoffSession
+from ..master_data.repository import MasterDataRepository
+from ..ui.session import TakeoffSession
 
 
 def _aggregate_verification(repo: MasterDataRepository) -> dict[str, int]:
@@ -57,22 +53,9 @@ def _format_dashboard(session: TakeoffSession, repo: MasterDataRepository) -> st
     return "\n".join(lines)
 
 
-def main(argv: list[str] | None = None) -> int:
-    """Entry point for the CIVOLINK QS CLI.
-
-    Usage:
-        python -m qs_engine.cli       # print dashboard to stdout
-    """
-    if argv is None:
-        argv = sys.argv[1:]
+def run_dashboard() -> int:
+    """Print the dashboard summary and return a success exit code."""
     repo = MasterDataRepository()
     session = TakeoffSession()
-    if not argv or argv[0] in ("--help", "-h", "--dashboard", "-d"):
-        print(_format_dashboard(session, repo))
-        return 0
-    print("Unknown argument; use --help or --dashboard/-d.")
-    return 2
-
-
-if __name__ == "__main__":
-    sys.exit(main())
+    print(_format_dashboard(session, repo))
+    return 0

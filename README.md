@@ -1,383 +1,176 @@
-# QS Engine — Phase 0 Foundation
+# CIVOLINK — QS, Store Reconciliation & Site Management Engine
 
-Independent Construction QS / Estimating calculation foundation.
-No trade calculators exist yet — this phase establishes only the kernel,
-schemas, contracts, and tests every later phase must build on.
+CIVOLINK is a unified **Quantity Surveying, Store Reconciliation and Site
+Management** engine: one exact-arithmetic kernel that takes off construction
+quantities, prices them into a Bill of Quantities, ingests site store logs,
+reconciles issued materials against the theoretical allowance, and exports the
+result as Excel, Word, PDF or JSON — through a desktop UI, a REST API, or a
+single unified CLI.
 
-## Architecture
+The product package is **`qs_engine`**; **`civolink`** is the console name of
+the same engine (`python -m civolink ...`).
 
-```
-CIVOLINK_QS_ESTIMATING_ENGINE/      (run pytest from here)
-├── qs_engine/
-│   ├── core/          # Kernel: units, decimal policy, errors, validation,
-│   │                  #          rounding (ceiling), wastage, assumptions.
-│   │                  #          Pure stdlib + Decimal. No other dependencies.
-│   ├── master_data/
-│   │   ├── schemas.py     # Record schemas (structure + provenance rules).
-│   │   ├── repository.py  # JSON-table loader with typed lookup errors.
-│   │   └── tables/*.json  # Values only after verification.
-│   ├── contracts/
-│   │   └── models.py  # MasterRecord, Quantity, TakeoffResult,
-│   │                  # MaterialRequirement, CostLine, BOQItem.
-│   ├── concrete/ | masonry/ | reinforcement/ | formwork/ | earthworks/ | finishes/
-│   └── README.md      # (this file, Phase 0–6 build notes)
-├── tests/             # pytest suite, extracted sibling layout (see below).
-├── standards/measurement/{SMM,CESMM}/  # reserved for measurement references.
-├── standards/{specifications,codes,references}/  # reserved.
-├── docs/              # QS_ASSUMPTION_REGISTER.md (verification ledger).
-├── data/              # writable runtime data (created on demand):
-│                      # user_config.json, user_materials.json,
-│                      # user_categories.json, rate_library.db,
-│                      # sessions/*.clk. Never seed master data.
-└── output/            # generated artefacts (none checked in).
-```
+> Status: 1,339 tests passing, no failures. Python 3.14, Windows-first,
+> PyInstaller-packaged. See [`ARCHITECTURE.md`](ARCHITECTURE.md),
+> [`docs/MODULES.md`](docs/MODULES.md) and
+> [`docs/INFRASTRUCTURE.md`](docs/INFRASTRUCTURE.md) for the full system.
 
-Future phases add sibling packages (`takeoff/`, `resolution/`, `costing/`,
-`boq/`) that consume `core` + `master_data` and expose results via
-`contracts`. They never bypass the kernel.
+---
 
-## Dependency boundary (enforced by test_import_boundary.py)
+## Quickstart
 
-`qs_engine` MUST NOT import: `docx`, `openpyxl`, `scripts.*`
-(`quotation_logic`, `document_base`), `branding`, SOCS, or any UI
-framework. Core code is standard library + `Decimal` only. Tests may use
-`pytest` (and `tmp_path` fixtures).
+```bat
+:: 1. from the repository root (CIVOLINK_QS_ESTIMATING_ENGINE)
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
 
-## Decimal policy (`core/decimal_policy.py`)
+:: 2. verify nothing is broken (1,339 tests, ~2 min)
+python -m pytest tests -q
 
-- `Decimal` for quantities, densities, rates, costs, percentages,
-  conversion factors, monetary amounts.
-- `float` is **rejected** (`to_decimal` raises `TypeError`) so binary
-  floating-point can never enter a chain silently.
-- `quantize` / `quantize_money` exist for **output boundaries only**.
-  Intermediate results stay unrounded.
-
-## Units policy (`core/units.py`)
-
-- Explicit registry only: mm/cm/m, mm²/m², mm³/m³/L, kg/tonne,
-  bag/piece/pair/set/sheet, hour/day.
-- `convert(value, from_unit, to_unit)`: exact Decimal factors, identity
-  always allowed, unknown units → `UnknownUnitError`, cross-dimension or
-  undefined pairs → `IncompatibleUnitsError`. No guessing (e.g. mm→cm
-  has no entry and fails closed by design).
-
-## Validation policy (`core/validation.py`, `core/errors.py`)
-
-Typed errors for every rule: dimensions > 0, quantities ≥ 0,
-densities > 0, rates ≥ 0, percentages within declared range (default
-0–100), required fields present, master-data keys exist. Invalid input
-fails closed — never silent zero, substitution, NaN, or invented default.
-
-## Rounding policy (`core/rounding.py`)
-
-- Ceiling is **explicit and opt-in** via `apply_ceiling()` for
-  bag/piece/pair/set/sheet (and tonne where appropriate).
-- Fractional units (m, m³, kg, L) **cannot** be ceiled — raises.
-- `RoundingResult` keeps `calculated_quantity` beside
-  `ordering_quantity`; the engineered figure is never destroyed.
-
-## Wastage pipeline (`core/wastage.py`)
-
-`apply_wastage(base, pct)` returns `WastageResult` exposing base,
-wastage %, waste quantity, and after-wastage quantity. No hidden
-multipliers. `rounding_applied` is always `False` here — rounding is a
-separate, later, explicit stage. Wastage percentages themselves come
-from master data in later phases, never from code.
-
-## Master-data philosophy (`master_data/`)
-
-- Schemas define structure; JSON tables carry values with
-  `schema_version` + per-record `source/version/effective_date/
-  verification_status`.
-- Tables ship **empty**. Missing table file = empty table (domains fill
-  incrementally); missing key = `UnknownMasterDataKeyError`.
-- No engineering constant (density, mix, wastage %, output, rate, truck
-  dimension) may ever live in calculator code.
-
-## Assumption-register philosophy (`core/assumptions.py`)
-
-Every future constant is an `AssumptionRecord` (key/name/value/unit/
-description/source/source_type/standard/version/effective_date/
-verification_status/notes). Statuses: `NEEDS_VERIFICATION`
-→ `PROVISIONAL` → `VERIFIED` (which additionally requires value +
-source). Unverified values stay `None`.
-
-## Future phase boundaries (not built yet)
-
-- Phase 1: materials master data (values, verified).
-- Phases 2+: trade calculators → costing → BOQ → Excel export →
-  document-engine adapter → UI → validation QA.
-- QS → Corporate Document Engine: one-way handoff DTO via a future
-  adapter; frozen files are never touched.
-- QS → SOCS: planned-quantities snapshot DTO; no shared modules.
-
-## Running tests
-
-```
-C:\Python314\python.exe -m pytest tests -q
+:: 3. run the engine
+python -m civolink --help        :: unified CLI (headless)
+python run_app.py                :: desktop UI (needs a display)
+python -m qs_engine --server     :: REST API on 127.0.0.1:8000
 ```
 
-## Phase 1 — Materials catalog (v1.0-catalog)
+There is no `pip install .` — the project is a source-layout application run
+from its repository root (the frozen `.exe` is built by
+`scripts/build_release.py`, see [`docs/INFRASTRUCTURE.md`](docs/INFRASTRUCTURE.md)).
 
-`master_data/tables/materials.json` holds 22 material records: identifiers
-(key/name/category/unit) plus full provenance. `density` and
-`default_wastage_pct` are **NULL on every record** pending engineering
-verification — no record is usable for calculation yet, by design.
+---
 
-Supporting rule (`master_data/schemas.py`, `NULLABLE_NUMERIC_FIELDS`):
-numeric fields may be null **only** while a record is
-`NEEDS_VERIFICATION`; `PROVISIONAL`/`VERIFIED` records must be complete.
-`contracts.master_record_from()` wraps a repository record as a typed
-`MasterRecord` for future calculators.
+## Engine capabilities at a glance
 
-## Phase 2 — Concrete engine (`concrete/`)
+| Domain | Package | What it does |
+| --- | --- | --- |
+| **Quantity Surveying & takeoff** | `qs_engine` (`concrete`, `masonry`, `earthworks`, `formwork`, `reinforcement`, `finishes`, `labour`, `plant`, `logistics`, `mixes`, `rates`, `boq`, `valuation`) | Trade takeoff pipelines, BS EN 206 / BS 8500 mix constituents, unit-rate build-up with ordered markups, BOQ compilation with honest unresolved totals, Interim Payment Certificates |
+| **Inventory & store management** | `qs_engine.inventory` | Site store-log ingestion (`.xlsx`/`.csv`), material reference resolution, per-material stock ledger (receipts/issues/disposals/balance), stock counts, transaction totals |
+| **Reconciliation engine** | `qs_engine.reconciliation` | Theoretical allowance vs actual consumption, exact-Decimal variance, warning/critical classification, Excel variance report, tender return variance |
+| **Security & access control** | `qs_engine.core.security`, `qs_engine.licensing` | Two-tier RBAC (Tier 1 operational PIN, Tier 2 owner master key), PBKDF2 PIN hashing + lockout, Ed25519-signed licences, Keygen provider |
+| **Infrastructure & integration** | `qs_engine.adapters`, `qs_engine.export`, `qs_engine.web`, `scripts/` | Excel/Word/PDF presentation sinks, FastAPI REST facade, SQLite rate library, PyInstaller + Inno Setup release pipeline, code signing |
+| **CLI & core services** | `qs_engine.cli`, `civolink`, `qs_engine.core`, `qs_engine.master_data` | Unified subcommand CLI, Decimal/units/validation/rounding kernel, versioned read-only master-data tables |
+| **Desktop & web UI** | `qs_engine.ui`, `qs_engine.web` | Tkinter shell (controller/view-model split, toolkit-free controllers), headless REST API |
 
-Ratio-based pipeline in `concrete/engine.py`: `wet_concrete_volume()` →
-`dry_constituent_volume()` (K_dry ≥ 1) → `split_constituents()` (parts sum
-exactly to dry volume) → `constituent_masses()` → `cement_bags()`
-(explicit `round_up` option; bag mass always supplied, never defaulted) →
-`water_requirement()` (water density explicit, never a hidden 1.0).
+---
 
-`resolve_mix()` enforces fail-closed: `NEEDS_VERIFICATION` classes
-(`class_c15/c20/c25/c30` skeletons, v2.0-skeleton, all numerics NULL)
-require a complete `ConcreteMixOverride`; anything less raises
-`UnverifiedMasterDataError`. Verified/provisional records resolve from the
-table with per-field overrides recorded on `ResolvedMix`. Results live in
-`concrete/results.py` (`ConcreteRequirement` bundle).
+## Unified CLI
 
-## Phase 3 — Masonry engine (`masonry/`)
+One dispatcher, several front doors — `python -m civolink`,
+`python -m qs_engine.cli`, and `python -m qs_engine --cli` all run the same
+code (`qs_engine/cli/main.py`).
 
-Take-off and mortar pipeline in `masonry/engine.py`: `wall_areas()`
-(gross − openings = net; excess openings fail closed) → `unit_takeoff()`
-(joint-inclusive face → exact → +waste → always-ceiled ordering) →
-conservative wet mortar (`gross_wall_volume − net_unit_volume`, net from
-waste-inclusive ceiled units, floored at 0 with both inputs exposed) →
-dry expansion → `split_mortar()` (cement:sand) → `mortar_constituents()`
-(cement kg, sand kg + m³) → `cement_bags()` (reused from concrete).
+| Command | Purpose |
+| --- | --- |
+| `python -m civolink` | Read-only dashboard (default when no arguments) |
+| `python -m civolink dashboard` | The same dashboard, explicit |
+| `python -m civolink master-data stats` | Verification status counts per master-data domain |
+| `python -m civolink master-data list --domain materials` | List records (`--status`, `--limit`) |
+| `python -m civolink qs calculate mix --designation C25/30 --volume 10` | Mix-design constituents (verified catalogue) |
+| `python -m civolink qs calculate concrete --length 5 --width 4 --thickness 0.15 --class class_c25 --override dry_factor=1.54 ...` | Concrete pipeline for one pour |
+| `python -m civolink qs calculate masonry --length 10 --height 3 --unit-key concrete_block_200mm --opening 1.2,0.9` | Masonry pipeline for one wall |
+| `python -m civolink reconcile stock --file site_store_log.csv [--strict]` | Ingest a store log; print totals, ledger, unresolved refs |
+| `python -m civolink security status` | Session security status + PIN policy |
+| `python -m civolink security verify-pin` | Verify the Tier-1 PIN (hidden prompt, `CIVOLINK_PIN`, or `--pin`) |
+| `python -m civolink -V` | Version |
 
-`resolve_masonry_unit()` enforces fail-closed: `NEEDS_VERIFICATION`
-units (`machine_cut_stone_200mm`, `concrete_block_200mm`,
-`concrete_block_150mm` skeletons, v3.0-skeleton, all numerics NULL)
-require a complete `MasonryUnitOverride`. Dry-factor scaling and bagging
-reuse the tested concrete services rather than duplicating them. Results
-live in `masonry/results.py` (`MasonryRequirement` bundle).
+Notes:
 
-## Phase 4 — Reinforcement (`reinforcement/`) and formwork (`formwork/`)
+* Trade calculations **fail closed**: the shipped `concrete_classes` and
+  `masonry_units` records are `NEEDS_VERIFICATION`, so those commands demand
+  complete `--override FIELD=VALUE` input (the error lists the missing
+  fields). The `mix_designs` catalogue is `VERIFIED`, so `qs calculate mix`
+  works out of the box.
+* `reconcile stock --strict` exits `4` when any site reference is unresolved,
+  any row could not be parsed, or any transaction type was unrecognised —
+  nothing is ever silently dropped.
 
-Rebar (`reinforcement/engine.py`): designation lookup (Y8–Y32 skeletons,
-v4.0-skeleton, nominal diameters present, mass/wastage NULL) → unit mass
-from the verified table value or the nominal-mass formula
-(pi·(d/1000)²/4·density, exact decimal pi, caller-supplied density — the
-d²/162.2 shortcut is deliberately unused as it hides a 7850 density) →
-`BarLineInput` expansion (count × (length + laps × lap_len + hooks)) →
-schedule totals in kg + tonnes with REQUIRED explicit wastage and optional
-tying-wire ratio. `resolve_rebar_bar()` fails closed without a usable mass.
+**Exit codes:** `0` success · `1` check failed (rejected PIN) · `2` usage ·
+`3` domain/engine error · `4` strict-mode findings.
 
-Formwork (`formwork/engine.py`): two-step API — element take-off
-(slab soffit/edge, beam 2-sides+soffit, rectangular column, footing
-sides, wall 1|2 faces) + `apply_deductions()` (itemised, excess fails
-closed) → scheduling from explicit rates (`schedule_boarding()` with
-reuse factor, `schedule_props()` in unrounded linear metres,
-`release_agent_litres()`). No rates in the module; release-agent
-coverage skeleton added for a later phase. Circular columns deferred.
+---
 
-## Phase 5 — Earthworks (`earthworks/`)
+## Repository layout
 
-`earthworks/engine.py`: `clearance_area()` / `topsoil_strip_volume()` →
-`excavation_volume()` (bank, working-space allowance added to EACH side;
-serves bulk and trench work, identical geometry) → `swell_volume()`
-(bank × K_swell) → `backfill_volume()` (bank − displaced substructure;
-excess displaces fails closed) → `backfill_loose_requirement()` (bank ×
-K_compact, or bank uncompacted) → `cartaway_volume()` (loose dug −
-backfill loose; negative exposed as net import, never floored).
-`compacted_yield()` inverts compaction. Factors < 1 fail closed.
+```
+CIVOLINK_QS_ESTIMATING_ENGINE/          (git root — run pytest from here)
+├── civolink/            # console shim: python -m civolink -> qs_engine.cli
+├── qs_engine/           # the product package (public API)
+│   ├── core/            # kernel: decimal policy, units, validation, rounding,
+│   │                    #         wastage, assumptions, errors, security
+│   ├── master_data/     # versioned JSON tables + fail-closed resolver
+│   ├── contracts/       # typed takeoff/cost/BOQ contracts
+│   ├── concrete/ masonry/ earthworks/ formwork/ reinforcement/ finishes/
+│   ├── labour/ plant/ logistics/ mixes/ rates/ boq/ valuation/
+│   ├── inventory/       # store ledger + domain facade (store management)
+│   ├── reconciliation/  # store log -> transactions -> variance
+│   ├── adapters/        # presentation sinks: excel/, document/ (openpyxl here)
+│   ├── export/          # PDF (reportlab)
+│   ├── persistence/     # .clk project files, SQLite rate library
+│   ├── licensing/       # licence models, storage, provider (Keygen)
+│   ├── resources/       # user materials, category registry, code policy
+│   ├── ui/              # Tkinter shell: views (toolkit) / controllers (pure)
+│   ├── web/             # FastAPI REST facade + uvicorn launcher
+│   └── cli/             # unified CLI: dashboard, master-data, qs, reconcile, security
+├── scripts/             # presentation sinks + release/sign pipeline
+├── tests/               # 1,339 tests (sibling layout, run from root)
+├── config/              # company profile (runtime, gitignored)
+├── data/                # writable runtime data (seed tables live in qs_engine/)
+├── docs/                # MODULES, INFRASTRUCTURE, PHASES, LICENSING, assumptions
+├── standards/           # SMM / CESMM reference PDFs (docs, not bundled)
+└── output/              # generated artefacts (gitignored)
+```
 
-Beds share `layer_volume()` (`hardcore_bed_volume()`,
-`blinding_volume()`); loose supply reuses the compaction math.
-`membrane_area_with_laps()` covers DPM/anti-termite (lap % validated
-0–100). `resolve_soil()` fails closed on the new `soils` domain
-(topsoil/clay/gravel/rock skeletons, v5.0-skeleton, all numerics NULL)
-without complete `SoilOverride`s. Bank mass uses bank density only —
-loose mass is deferred to the truck/tonnage phase with verified loose
-densities, never derived silently. Hardcore/blinding materials already
-exist as Phase 1 catalog keys.
+---
 
-## Phase 6 — Finishes (`finishes/`)
+## Engineering rules the engine never breaks
 
-Two layers with a hard boundary. `takeoff.py` is pure geometry — no
-master data, no rates: `plaster_takeoff()` (per-face areas, itemised
-openings, volume; thickness REQUIRED), `screed_takeoff()` (area,
-volume; thickness REQUIRED), `tile_takeoff()` (joint-inclusive tile
-area, theoretical count; wastage OPTIONAL), `paint_takeoff()` (net area
-per coat, total coated; coats REQUIRED). Openings accept `Opening`
-objects (width/height/count) or tuples; takeoffs embed a
-contracts `TakeoffResult` for the primary quantity.
+These are enforced by tests (`test_import_boundary.py`, `test_decimal_policy.py`,
+`test_admin_security.py`, …), not by convention:
 
-`resolution.py` maps geometry to materials and returns computed bundles
-or an explicit `UnresolvedRequirement` — never a typical value:
-`MortarOverride` (shared plaster/screed; no mortar-mix domain exists
-yet, so resolution is overrides-only), `PaintOverride` (coverage from
-override or verified coverages record; wastage override-only),
-`TileConsumablesOverride` (adhesive/grout rates likewise). Bundles carry
-`MaterialRequirement` objects (post-waste kg/L) plus `WastageResult`
-trails; tile order ceilings pieces only when wastage is explicit.
-Coverages skeletons added (v6.0-skeleton): emulsion/gloss per-coat,
-tile adhesive bedding, tile grout jointing — all rates NULL.
+* **Exact arithmetic.** Quantities, densities, rates, money and percentages are
+  `decimal.Decimal`; `float` input raises `TypeError` at the boundary.
+  Rounding happens only at presentation; ceiling applies only to discrete
+  units (`bag`, `piece`, `pair`, `set`, `sheet`, `tonne`) and only when the
+  caller asks.
+* **Fail closed.** Unknown units, unverified master data, negative
+  dimensions, missing rates and malformed input raise typed errors — never a
+  silent zero, never an invented figure. Unresolved totals stay `None` and
+  render as `UNRESOLVED`/`—`.
+* **Provenance.** Every master-data record carries
+  `verification_status` (`NEEDS_VERIFICATION` → `PROVISIONAL` → `VERIFIED`),
+  `source` and `version`; `VERIFIED` requires a cited source. Seed tables are
+  read-only at runtime.
+* **Dependency boundaries.** `openpyxl` only under `qs_engine/adapters/`,
+  GUI toolkits only in `qs_engine/ui/views.py` + `widgets.py`, controllers
+  toolkit-free, `docx`/`scripts/` loaded lazily at runtime. Core stays
+  standard-library + `Decimal`.
+* **Least privilege.** Tier 0 site clerk by default; the operational PIN
+  unlocks administration; only the owner's Master Recovery Key may rotate a
+  PIN or change a security parameter.
 
-## Phase 7 — Labour (`labour/`) and plant (`plant/`)
+---
 
-Labour (`labour/engine.py`): trade lookup (6 skeletons, v7.0-skeleton,
-names/units/bases structural, all outputs/gangs/rates NULL) → gang cost
-(skilled×rate + unskilled×rate) → duration (quantity ÷ gang output/day)
-→ person-day split → cost. Hourly rates REQUIRE explicit `hours_per_day`
-(no working day assumed anywhere); `hours_per_day` with daily rates
-fails closed as contradictory. Gang-days stay fractional; whole-day
-hiring is procurement, not calculation. `resolve_labour_trade()` fails
-closed without complete `LabourTradeOverride`s.
+## Documentation
 
-Plant (`plant/engine.py`): equipment lookup (5 skeletons, v7.0-skeleton,
-all outputs/rates/operating NULL) → duty duration in the output basis →
-hire cost, converting hour↔day through explicit `hours_per_day` only when
-rate and output bases differ (contradictory supply otherwise fails
-closed) → operating cost from explicit operating hours × rate, or
-explicitly absent (`None`, never zero) when no rate exists. Hire basis
-(dry/wet) carried as provenance. Results in phase `results.py` bundles.
+| Document | Contents |
+| --- | --- |
+| [`ARCHITECTURE.md`](ARCHITECTURE.md) | Layering, module map, data pipelines, security model, persistence map |
+| [`docs/MODULES.md`](docs/MODULES.md) | Package-by-package API reference with signatures, return types and formulas |
+| [`docs/INFRASTRUCTURE.md`](docs/INFRASTRUCTURE.md) | Sync/export adapters, REST API, release pipeline, and the documented gap register (Google Sheets, VPS/SSH, Docker) |
+| [`docs/PHASES.md`](docs/PHASES.md) | Phase-by-phase build history |
+| [`docs/QS_ASSUMPTION_REGISTER.md`](docs/QS_ASSUMPTION_REGISTER.md) | Which engineering inputs are verified, provisional or unverified |
+| [`docs/LICENSING.md`](docs/LICENSING.md) | Licensing architecture |
+| [`CHANGELOG.md`](CHANGELOG.md) / [`RELEASE_NOTES.md`](RELEASE_NOTES.md) | Release history |
 
-## Phase 8 — Logistics (`logistics/`)
+Cross-workspace documentation changes follow the
+[progressive documentation governance standard](../civocore/docs/CROSS_PROJECT_DOCUMENTATION_GOVERNANCE.md).
 
-`logistics/engine.py`: `bin_volume()` (struck, or explicitly heaped %) →
-`load_tonnage()` (loose-state density only — bank densities never reused)
-→ `limiting_load()` (bin fill vs rated payload, binding constraint named;
-rated payload above legal limit fails closed) → `cycle_time_minutes()`
-(loaded + empty legs + load + unload) → `trips_per_day()` (exact) →
-`fleet_size()` (ceiled against a tonne-or-m³ daily target) →
-`price_haulage()` (per-trip/tonne/m³ with hire and fuel kept distinct;
-fuel needs burn AND price together). Loose volumes arrive from earthworks
-take-off (documented handoff, no code coupling). `resolve_truck()`
-fails closed on the `trucks` domain (tipper/flatbed/dumper skeletons,
-v8.0-skeleton, all numerics NULL) without complete `TruckOverride`s;
-hire/fuel stay optional extras (absent = unavailable, never zero).
-Two-step API: `plan_haulage()` (trips/fleet) then `price_haulage()`
-(costing with explicit hire params).
+---
 
-## Phase 9 — Unit-rate build-up (`rates/`)
+## Versioning note
 
-`rates/engine.py`: explicit component builders — `material_component()`
-(key validated, price + wastage explicit), `labour_component_from_requirement()`
-and `plant_component_from_requirement()` (consume Phase 7 results;
-per-unit = total ÷ quantity), `labour_component_direct()`,
-`logistics_component()` (haulage total ÷ work quantity),
-`subcontract_component()` (description required; provisional flagged) —
-feed `composite_rate()`, which sums direct cost and applies an ordered
-markup stack under a recorded policy: SEQUENTIAL compounds onto the
-running total, PARALLEL applies each to direct cost. Net vs gross always
-separated, with per-markup amounts and running totals. No price library
-exists yet: prices arrive per call. Structural `rate_templates` domain
-added (v9.0-skeleton, 2 templates, all values NULL) for the BOQ phase to
-bind prices to; `template_is_priced()` gates that step.
-
-## Phase 10 — BOQ compilation (`boq/`)
-
-`boq/models.py`: validated inputs (`Boq` → `BoqSection` → `BoqSubsection`
-→ `BoqItem`, all ordered lists, all refs non-empty) with pricing as
-`priced` (Phase 9 gross), `explicit` (rate + ref), `provisional` (lump
-sum, the only legal use of unit `sum`), or `unpriced` (amount None, never
-zero). `boq/measurement.py`: `MeasurementStandard` (SMM/CESMM known,
-future names allowed visibly), `MeasurementRule` (citation-only
-provenance, zero encoded rules), `Rulebook` (duplicate registration and
-unknown lookups fail closed). `boq/compiler.py`: deterministic
-section.subsection.item numbering (explicit overrides checked unique),
-exact Decimal amounts, honest totals (`total` None whenever any line is
-unpriced/unresolved; `resolved_subtotal` always reports what IS priced),
-and full traceability (take-off object + refs, rate result, rule
-citation) on every compiled line. No new master-data domain: rules
-arrive per item; calculation lives in Phases 0–9.
-
-## Phase 11 — Excel export adapter (`adapters/excel/`)
-
-`boq_workbook.py` renders a `CompiledBoq` to `.xlsx` as a read-only
-presentation sink — the compiled BOQ stays the truth, nothing feeds
-back. Per sheet (Cover, Summary, one bill per section): 8 columns
-(Item No, Description, Quantity, Unit, Rate, Amount, Compiled Amount,
-Check). Priced rows carry `=C*E` formulas (F), compiled Decimals (G),
-and `=F-G` checks (H); provisional lumps render as values with a
-description suffix; unpriced renders as UNPRICED text (never zero).
-Section/summary/cover totals render compiled values or UNRESOLVED text
-— never partial formula sums. Cover carries audit metadata and the
-governance banner. PRECISION NOTE: xlsx numerics are IEEE doubles, so
-openpyxl stores floats; display stays exact via `#,##0.00`/`#,##0.000`
-formats while Decimal truth lives in-engine. Styling is neutral grey —
-no frozen brand assets leak in. openpyxl is permitted ONLY under
-`adapters/` (boundary test enforces this).
-
-## Phase 12 — Corporate document adapter (`adapters/document/`)
-
-`payload.py` synthesizes JSON-serializable DTOs from compiled QS
-results — no rendering, no docx, no frozen-engine contact:
-`synthesize_boq_payload()` maps `CompiledBoq` trees (numbers, exact
-Decimal-as-string amounts, verbatim statuses, refs, measurement
-citations) with header/governance metadata (title, purpose, refs,
-compilation ID, date, unresolved flags); `synthesize_rate_payload()`
-maps Phase 9 `CompositeRate` results. Decimals serialize as strings
-(exact, round-trippable — JSON has no Decimal); unresolved totals are
-explicit nulls plus flags so generators cannot misrepresent incomplete
-estimates. Data flows one way: engine → DTO → future generators.
-
-## Phase 14 — System integration & audit (`tests/test_integration_e2e.py`)
-
-End-to-end proof across all layers, no new product code: Scenario A
-(concrete + masonry + rebar take-offs → composite rates → BOQ →
-Excel + DTO) conserves every number layer to layer; Scenario B proves
-fail-closed (unverified master data → `UnverifiedMasterDataError`,
-UI → `ErrorView`, unpriced → honest null totals); Scenario C pins
-CESMM lineage (take-off ref + rate ref + rule citation on every line,
-in compiled output, DTO, and workbook cover). Plus a product-wide AST
-audit pinning zero binary floats in `qs_engine/`.
-
-## Phase 13 — Desktop UI adapter (`ui/`)
-
-MVP over the engine: `controllers.py` is framework-agnostic (string in,
-view-model out, engine decides — fully headless-testable); `views.py`
-binds those controllers to stdlib tkinter widgets (the conservative,
-zero-dependency toolkit choice; swap seam documented for CustomTkinter/
-Qt later). Controllers NEVER raise engine errors — every failure becomes
-an `ErrorView` (fail-closed feedback). Strict string→Decimal parsing
-(empty/float/comma inputs rejected with field attribution); no float
-arithmetic anywhere. Panels: project setup (SMM/CESMM selector),
-concrete/masonry/rebar/earthworks/finishes/labour/plant/logistics
-take-offs, string-driven rate builder (plant lines need resolved
-requirement objects — stated, not guessed), BOQ view, Excel and document
-DTO export triggers. `test_import_boundary.py` scopes GUI toolkits to
-`ui/` only (openpyxl stays `adapters/`-scoped).
-
-## Security & RBAC
-
-Two-tier administrative access control:
-
-* **Tier 1 — Operational PIN**: Daily access to rate library editing,
-  GL mapping, and system configuration. Stored as a salted PBKDF2-HMAC-SHA256
-  hash in `data/user_config.json`. Possessing the PIN grants administrative
-  tools but denies PIN overwrites.
-* **Tier 2 — Super-Admin Recovery**: PIN rotation requires the current
-  operational PIN AND the Master Recovery Key. On startup, the engine scans
-  `%APPDATA%\CIVOLINK\licensing\` for a signed `master_admin.lic` file.
-  Lockout throttles the PIN dialog for 5 minutes after 5 consecutive failed
-  attempts. Role-based route guarding blocks unauthorized navigation to
-  `admin_setup` and `global_policy_editor` views.
-
-## Session Archiving
-
-Working sessions are persisted as `.clk` archive files (zip-compressed JSON)
-in `%APPDATA%\CIVOLINK\sessions\`. The archive contains the project profile,
-take-off lines, and session metadata. Sessions are loaded back via
-`TakeoffSession.load_archive()` or imported via `TakeoffSession.import_clk()`.
-
-## Material Persistence
-
-* **User Materials**: Writable JSON store at `data/user_materials.json`.
-  User-created materials carry `verification_status = NEEDS_VERIFICATION`
-  and never acquire density, mix ratios, or engineering factors.
-* **Rate Library**: SQLite store at `data/rate_library.db` for assembly
-  rates and rate cards managed on the Rate Builder page.
-* **Category Registry**: Seed categories derived from the materials table
-  plus user-created categories persisted in `data/user_categories.json`.
+`qs_engine.__version__` is `1.4.2` (also used by the PyInstaller manifest and
+the Inno Setup installer), while `CHANGELOG.md` tracks milestone numbers
+(`24.0.0`, `25.0.0`, `25.1.0`). The two schemes coexist; read the changelog
+for phase history and the package version for binary identity.

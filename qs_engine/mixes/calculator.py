@@ -14,7 +14,7 @@ the combined aggregate, split by fine/coarse ratio.
 
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Optional
+from typing import Mapping, Optional
 
 from qs_engine.core.decimal_policy import (
     apply_percentage,
