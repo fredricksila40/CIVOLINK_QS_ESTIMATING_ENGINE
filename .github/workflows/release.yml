@@ -63,8 +63,14 @@ jobs:
             exit 1
           fi
 
+      # Same documented deselect as ci.yml: the test is defeated by the
+      # suite itself (dev-mode build_release.main() runs regenerate
+      # dist/RELEASE_MANIFEST.json with null hashes mid-run), and the
+      # real build afterwards regenerates a genuine manifest for upload.
       - name: Release pipeline tests
-        run: python -m pytest tests/test_release_pipeline.py -q
+        run: >-
+          python -m pytest tests/test_release_pipeline.py -q
+          --deselect tests/test_release_pipeline.py::test_shipped_release_manifest_matches_canonical_version
 
       - name: Build release (unsigned; signing secrets not configured)
         run: python scripts/build_release.py --allow-unsigned
@@ -76,6 +82,14 @@ jobs:
           ls -la release/ dist/
           test -f "release/CIVOLINK-QS-Setup-${VERSION}.exe"
           test -f dist/RELEASE_MANIFEST.json
+          python - <<'PY'
+          import json
+          m = json.load(open("dist/RELEASE_MANIFEST.json", encoding="utf-8"))
+          for key in ("exe_sha256", "installer_sha256"):
+              value = m.get(key)
+              assert isinstance(value, str) and len(value) == 64, f"{key} missing/invalid: {value!r}"
+          print("manifest hashes ok for", m["version"])
+          PY
           echo "exe=release/CIVOLINK-QS-Setup-${VERSION}.exe" >> "$GITHUB_OUTPUT"
 
       - name: Upload workflow artifact
