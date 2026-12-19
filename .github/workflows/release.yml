@@ -47,6 +47,35 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
+      # config/company_profile.json is deliberately gitignored (.gitignore:37,
+      # runtime state). CI builds bundle the repo's own sanctioned
+      # DEFAULT_COMPANY_PROFILE (the documented fresh-checkout fallback);
+      # the owner can inject the real business profile via the
+      # QS_COMPANY_PROFILE repo secret without ever committing it.
+      - name: Materialize company profile (secret override, else repo defaults)
+        env:
+          QS_COMPANY_PROFILE: ${{ secrets.QS_COMPANY_PROFILE }}
+        run: |
+          mkdir -p config
+          if [ -n "$QS_COMPANY_PROFILE" ]; then
+            printf '%s' "$QS_COMPANY_PROFILE" > config/company_profile.json
+            echo "using QS_COMPANY_PROFILE repo secret"
+          else
+            python - <<'PY'
+          import json
+          from qs_engine.adapters.document.company_profile import DEFAULT_COMPANY_PROFILE
+          with open("config/company_profile.json", "w", encoding="utf-8") as fh:
+              json.dump(DEFAULT_COMPANY_PROFILE, fh, indent=2)
+          print("using repo DEFAULT_COMPANY_PROFILE (fresh-checkout defaults)")
+          PY
+          fi
+          python - <<'PY'
+          import json
+          p = json.load(open("config/company_profile.json", encoding="utf-8"))
+          assert p.get("business_name"), "business_name missing"
+          print("profile ok:", p["business_name"])
+          PY
+
       - name: "Resolve version (single source: qs_engine.__version__)"
         id: ver
         run: |
